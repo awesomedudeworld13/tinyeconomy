@@ -1,13 +1,35 @@
 :root {
   color-scheme: dark;
-  --bg: #0d0e12;
-  --panel: #14161c;
-  --border: #262932;
-  --text: #d4d7dd;
-  --text-dim: #7a8090;
-  --accent: #4ade80;
-  --chart-axis: #565b66;
-  font: 14px/1.4 'Segoe UI', system-ui, sans-serif;
+
+  /* Slate-based terminal palette — dark-first, no gradients. */
+  --bg: #020617;
+  --panel: #0e1223;
+  --panel-raised: #141a2e;
+  --border: #212a42;
+  --border-strong: #334155;
+
+  --text: #f1f5f9;
+  --text-dim: #94a3b8;
+  --text-faint: #64748b;
+
+  --accent: #22c55e; /* live data, healthy, employed, primary action */
+  --accent-dim: rgba(34, 197, 94, 0.14);
+  --warn: #f59e0b; /* distressed, caution */
+  --danger: #ef4444; /* failed, bankrupt, bad */
+  --info: #38bdf8; /* secondary data series, policy signals */
+  --violet: #a78bfa; /* tertiary snapshot overlay */
+
+  --chart-grid: #1e293b;
+  --chart-axis: #475569;
+
+  /* Fonts: system stacks only — this project runs with zero network
+     dependencies, so no Google Fonts CDN. Falls back gracefully; picks up
+     JetBrains Mono/Cascadia/Fira Code if the visitor already has one installed
+     (common for this audience), otherwise the OS monospace still reads "terminal". */
+  --font-sans: -apple-system, 'Segoe UI', 'Segoe UI Variable', system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', 'Cascadia Code', 'Fira Code', ui-monospace, 'SFMono-Regular', Consolas, monospace;
+
+  font: 14px/1.5 var(--font-sans);
 }
 
 * {
@@ -20,30 +42,65 @@ body {
   color: var(--text);
 }
 
+button {
+  font-family: inherit;
+}
+
+.mono {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.text-good {
+  color: var(--accent);
+}
+.text-warn {
+  color: var(--warn);
+}
+.text-bad {
+  color: var(--danger);
+}
+
 .app {
   display: flex;
   min-height: 100vh;
 }
 
+/* ---------- Sidebar ---------- */
+
 .sidebar {
-  width: 260px;
+  width: 280px;
   flex-shrink: 0;
   background: var(--panel);
   border-right: 1px solid var(--border);
-  padding: 16px;
+  padding: 20px 18px;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 16px;
   overflow-y: auto;
 }
 
 .sidebar-title {
-  font-size: 15px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--accent);
   margin: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.sidebar-title::before {
+  content: '';
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+  margin-right: 8px;
+  box-shadow: 0 0 6px 1px var(--accent);
 }
 
 .sidebar-actions {
@@ -51,12 +108,39 @@ body {
   gap: 8px;
 }
 
+.sidebar-section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+
+.sidebar-section:first-of-type {
+  padding-top: 0;
+  border-top: none;
+}
+
+.sidebar-section-title {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--text-faint);
+  margin: 0;
+}
+
 .field {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 5px;
   font-size: 12px;
   color: var(--text-dim);
+}
+
+.field > span {
+  display: flex;
+  justify-content: space-between;
 }
 
 .field input,
@@ -65,12 +149,25 @@ body {
   border: 1px solid var(--border);
   color: var(--text);
   border-radius: 4px;
-  padding: 4px 6px;
+  padding: 5px 7px;
   font-size: 12px;
+  font-family: var(--font-mono);
+}
+
+.field select {
+  font-family: var(--font-sans);
 }
 
 .field input[type='range'] {
   padding: 0;
+  accent-color: var(--accent);
+}
+
+.field input:focus-visible,
+.field select:focus-visible,
+.btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
 }
 
 .speed-group {
@@ -79,17 +176,22 @@ body {
 }
 
 .btn {
-  background: var(--bg);
-  border: 1px solid var(--border);
+  background: var(--panel-raised);
+  border: 1px solid var(--border-strong);
   color: var(--text);
-  border-radius: 4px;
-  padding: 6px 12px;
+  border-radius: 5px;
+  padding: 7px 14px;
   font-size: 12px;
   cursor: pointer;
+  transition:
+    border-color 150ms ease,
+    color 150ms ease,
+    background-color 150ms ease;
 }
 
-.btn:hover {
+.btn:hover:not(:disabled) {
   border-color: var(--accent);
+  color: var(--accent);
 }
 
 .btn:disabled {
@@ -99,33 +201,46 @@ body {
 
 .btn-primary {
   background: var(--accent);
-  color: #06210f;
+  color: #04160a;
   border-color: var(--accent);
   font-weight: 600;
 }
 
+.btn-primary:hover:not(:disabled) {
+  color: #04160a;
+  filter: brightness(1.08);
+}
+
 .btn-small {
-  padding: 4px 8px;
+  padding: 5px 10px;
   font-size: 11px;
 }
 
 .btn-active {
   border-color: var(--accent);
   color: var(--accent);
+  background: var(--accent-dim);
 }
+
+/* ---------- Main content ---------- */
 
 .main {
   flex: 1;
-  padding: 16px;
+  padding: 20px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 14px;
   min-width: 0;
 }
 
 .toolbar {
   display: flex;
   gap: 8px;
+  align-items: center;
+}
+
+.toolbar-spacer {
+  flex: 1;
 }
 
 .chart-grid {
@@ -145,38 +260,56 @@ body {
 
 .chart-window input[type='range'] {
   flex: 1;
+  accent-color: var(--accent);
 }
 
 .chart-card {
   background: var(--panel);
   border: 1px solid var(--border);
-  border-radius: 6px;
-  padding: 8px 10px;
+  border-radius: 7px;
+  padding: 10px 12px 8px;
+}
+
+.chart-card-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-bottom: 4px;
 }
 
 .chart-card h3 {
-  margin: 0 0 4px;
-  font-size: 12px;
-  font-weight: 500;
+  margin: 0;
+  font-size: 11px;
+  font-weight: 600;
   color: var(--text-dim);
   text-transform: uppercase;
-  letter-spacing: 0.03em;
+  letter-spacing: 0.06em;
 }
+
+.chart-card-value {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+/* ---------- Agent strip ---------- */
 
 .agent-strip {
   display: flex;
-  gap: 12px;
+  gap: 14px;
   background: var(--panel);
   border: 1px solid var(--border);
-  border-radius: 6px;
-  padding: 10px;
+  border-radius: 7px;
+  padding: 12px;
   position: relative;
 }
 
 .agent-strip-empty {
   align-items: center;
   justify-content: center;
-  color: var(--text-dim);
+  color: var(--text-faint);
   font-size: 12px;
   min-height: 110px;
 }
@@ -186,13 +319,18 @@ body {
   min-width: 0;
 }
 
+.agent-panel + .agent-panel {
+  border-left: 1px solid var(--border);
+  padding-left: 14px;
+}
+
 .agent-panel h4 {
-  margin: 0 0 4px;
-  font-size: 11px;
-  font-weight: 500;
-  color: var(--text-dim);
+  margin: 0 0 6px;
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--text-faint);
   text-transform: uppercase;
-  letter-spacing: 0.03em;
+  letter-spacing: 0.08em;
 }
 
 .agent-panel canvas {
@@ -203,13 +341,86 @@ body {
 
 .agent-tooltip {
   position: fixed;
-  background: var(--panel);
+  background: var(--panel-raised);
   border: 1px solid var(--accent);
-  border-radius: 4px;
-  padding: 6px 8px;
+  border-radius: 5px;
+  padding: 7px 9px;
   font-size: 11px;
-  line-height: 1.5;
+  font-family: var(--font-mono);
+  line-height: 1.6;
   pointer-events: none;
   z-index: 10;
   white-space: nowrap;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
+}
+
+/* ---------- Help dialog ---------- */
+
+.help-dialog {
+  width: min(640px, 92vw);
+  max-height: 85vh;
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  padding: 0;
+}
+
+.help-dialog::backdrop {
+  background: rgba(2, 6, 23, 0.7);
+}
+
+.help-dialog-body {
+  padding: 22px 26px;
+  overflow-y: auto;
+  max-height: 85vh;
+}
+
+.help-dialog h2 {
+  margin: 0 0 4px;
+  font-size: 16px;
+  color: var(--accent);
+}
+
+.help-dialog h3 {
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-faint);
+  margin: 20px 0 8px;
+}
+
+.help-dialog p {
+  margin: 0 0 8px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--text-dim);
+}
+
+.help-dialog dl {
+  margin: 0;
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 6px 14px;
+}
+
+.help-dialog dt {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text);
+  white-space: nowrap;
+}
+
+.help-dialog dd {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-dim);
+  line-height: 1.5;
+}
+
+.help-dialog-close {
+  position: sticky;
+  top: 0;
+  float: right;
+  margin: 12px 12px 0 0;
 }

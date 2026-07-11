@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Sidebar } from './ui/Sidebar';
 import { ChartGrid, type RunSnapshot } from './ui/ChartGrid';
 import { AgentStrip } from './ui/AgentStrip';
+import { HelpDialog } from './ui/HelpDialog';
 import { defaultParams, type Params } from './sim/params';
 import type { Metrics } from './sim/types';
 import type { AgentSnapshot, SpeedMode, WorkerBankerKind, WorkerInMessage, WorkerOutMessage } from './worker/protocol';
@@ -30,6 +31,7 @@ function App() {
   const [configDirty, setConfigDirty] = useState(true);
   const [neuralWeights, setNeuralWeights] = useState<number[] | null>(null);
   const [dueling, setDueling] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
 
   const [metrics, setMetrics] = useState<Metrics[]>([]);
   const [agentSnapshot, setAgentSnapshot] = useState<AgentSnapshot | null>(null);
@@ -216,7 +218,9 @@ function App() {
         onRun={handleRun}
         onPause={handlePause}
         onReset={handleReset}
+        onOpenHelp={() => setHelpOpen(true)}
       />
+      <HelpDialog open={helpOpen} onClose={() => setHelpOpen(false)} />
       <main className="main">
         <div className="toolbar">
           <button className="btn btn-small" onClick={handleSnapshotRun} disabled={metrics.length === 0}>

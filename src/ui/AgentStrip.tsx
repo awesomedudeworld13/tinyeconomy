@@ -38,7 +38,7 @@ function drawHouseholds(canvas: HTMLCanvasElement, snapshot: AgentSnapshot) {
     const cy = row * cellH + cellH / 2;
     ctx.beginPath();
     ctx.arc(cx, cy, r, 0, Math.PI * 2);
-    ctx.fillStyle = h.employed ? '#4ade80' : '#565b66';
+    ctx.fillStyle = h.employed ? '#22c55e' : '#334155';
     ctx.fill();
   });
 }
@@ -55,7 +55,7 @@ function drawFirms(canvas: HTMLCanvasElement, snapshot: AgentSnapshot) {
     const h = Math.max(1, (f.inventory / maxInventory) * (height - 8));
     const x = i * barW + barW * 0.15;
     const w = barW * 0.7;
-    const color = !f.alive ? '#565b66' : f.liquidity <= 0 ? '#f87171' : f.liquidity < 5 ? '#facc15' : '#4ade80';
+    const color = !f.alive ? '#334155' : f.liquidity <= 0 ? '#ef4444' : f.liquidity < 5 ? '#f59e0b' : '#22c55e';
     ctx.fillStyle = color;
     ctx.fillRect(x, height - h, w, h);
   });
@@ -74,12 +74,12 @@ function drawBanks(canvas: HTMLCanvasElement, snapshot: AgentSnapshot) {
     const barH = ratio * (height - 24);
     const x = i * slotW + slotW * 0.25;
     const w = slotW * 0.5;
-    const color = b.failed ? '#565b66' : b.capitalRatio < 0.04 ? '#f87171' : b.capitalRatio < 0.08 ? '#facc15' : '#4ade80';
-    ctx.strokeStyle = '#3a3d47';
+    const color = b.failed ? '#334155' : b.capitalRatio < 0.04 ? '#ef4444' : b.capitalRatio < 0.08 ? '#f59e0b' : '#22c55e';
+    ctx.strokeStyle = '#334155';
     ctx.strokeRect(x, 4, w, height - 24);
     ctx.fillStyle = color;
     ctx.fillRect(x, height - 20 - barH, w, barH);
-    ctx.fillStyle = '#9aa0ab';
+    ctx.fillStyle = '#94a3b8';
     ctx.font = '10px monospace';
     ctx.textAlign = 'center';
     ctx.fillText(`${(b.capitalRatio * 100).toFixed(1)}%`, x + w / 2, height - 6);

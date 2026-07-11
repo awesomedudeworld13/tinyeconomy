@@ -22,8 +22,10 @@ export interface ChartGridProps {
 }
 
 const WINDOW_SIZE = 600;
-const SNAPSHOT_COLORS = ['#e0a458', '#7ec4cf', '#c77dff'];
-const LIVE_COLOR = '#4ade80';
+const SNAPSHOT_COLORS = ['#f59e0b', '#38bdf8', '#a78bfa'];
+const LIVE_COLOR = '#22c55e';
+const DANGER_COLOR = '#ef4444';
+const WARN_COLOR = '#f59e0b';
 
 type Row = Record<string, number | undefined> & { tick: number };
 
@@ -63,15 +65,21 @@ function MetricChart(props: {
   referenceLine?: number;
   bankFailureMarkers?: boolean;
   bankruptcyDots?: boolean;
+  formatValue?: (v: number) => string;
 }) {
   const { rows, dataKeyBase, snapshotCount } = props;
   const failureTicks = props.bankFailureMarkers
     ? rows.filter((r) => r.live_bankFailureMarker === 1).map((r) => r.tick)
     : [];
+  const latest = rows[rows.length - 1]?.[`live_${dataKeyBase}`];
+  const format = props.formatValue ?? ((v: number) => v.toFixed(1));
 
   return (
     <div className="chart-card">
-      <h3>{props.title}</h3>
+      <div className="chart-card-header">
+        <h3>{props.title}</h3>
+        {latest !== undefined && <span className="chart-card-value">{format(latest)}</span>}
+      </div>
       <ResponsiveContainer width="100%" height={180}>
         <ComposedChart data={rows} margin={{ top: 4, right: 8, left: 0, bottom: 0 }}>
           <XAxis dataKey="tick" tick={{ fontSize: 10 }} stroke="var(--chart-axis)" />
@@ -84,7 +92,7 @@ function MetricChart(props: {
             <ReferenceLine y={props.referenceLine} stroke="var(--chart-axis)" strokeDasharray="2 2" />
           )}
           {failureTicks.map((t) => (
-            <ReferenceLine key={t} x={t} stroke="#f87171" strokeOpacity={0.6} />
+            <ReferenceLine key={t} x={t} stroke={DANGER_COLOR} strokeOpacity={0.6} />
           ))}
           <Line
             type="monotone"
@@ -96,7 +104,7 @@ function MetricChart(props: {
             connectNulls
           />
           {props.bankruptcyDots && (
-            <Scatter dataKey="live_bankruptcyDot_realGdp" fill="#fb923c" line={false} shape="circle" />
+            <Scatter dataKey="live_bankruptcyDot_realGdp" fill={WARN_COLOR} line={false} shape="circle" />
           )}
           {Array.from({ length: snapshotCount }).map((_, i) => (
             <Line
@@ -148,12 +156,51 @@ export function ChartGrid(props: ChartGridProps) {
           />
         </div>
       )}
-      <MetricChart title="Real GDP" rows={rows} dataKeyBase="realGdp" snapshotCount={snapshotCount} bankruptcyDots bankFailureMarkers />
-      <MetricChart title="Inflation %" rows={rows} dataKeyBase="inflation" snapshotCount={snapshotCount} referenceLine={2} />
-      <MetricChart title="Unemployment %" rows={rows} dataKeyBase="unemployment" snapshotCount={snapshotCount} />
-      <MetricChart title="Policy rate %" rows={rows} dataKeyBase="policyRate" snapshotCount={snapshotCount} />
-      <MetricChart title="Total credit" rows={rows} dataKeyBase="totalCredit" snapshotCount={snapshotCount} />
-      <MetricChart title="Gini (wealth)" rows={rows} dataKeyBase="giniWealth" snapshotCount={snapshotCount} />
+      <MetricChart
+        title="Real GDP"
+        rows={rows}
+        dataKeyBase="realGdp"
+        snapshotCount={snapshotCount}
+        bankruptcyDots
+        bankFailureMarkers
+        formatValue={(v) => v.toFixed(0)}
+      />
+      <MetricChart
+        title="Inflation %"
+        rows={rows}
+        dataKeyBase="inflation"
+        snapshotCount={snapshotCount}
+        referenceLine={2}
+        formatValue={(v) => `${v.toFixed(2)}%`}
+      />
+      <MetricChart
+        title="Unemployment %"
+        rows={rows}
+        dataKeyBase="unemployment"
+        snapshotCount={snapshotCount}
+        formatValue={(v) => `${v.toFixed(1)}%`}
+      />
+      <MetricChart
+        title="Policy rate %"
+        rows={rows}
+        dataKeyBase="policyRate"
+        snapshotCount={snapshotCount}
+        formatValue={(v) => `${v.toFixed(2)}%`}
+      />
+      <MetricChart
+        title="Total credit"
+        rows={rows}
+        dataKeyBase="totalCredit"
+        snapshotCount={snapshotCount}
+        formatValue={(v) => v.toFixed(0)}
+      />
+      <MetricChart
+        title="Gini (wealth)"
+        rows={rows}
+        dataKeyBase="giniWealth"
+        snapshotCount={snapshotCount}
+        formatValue={(v) => v.toFixed(3)}
+      />
     </div>
   );
 }
