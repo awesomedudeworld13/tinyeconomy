@@ -8,6 +8,7 @@ import type { AgentSnapshot, SpeedMode, WorkerBankerKind, WorkerInMessage, Worke
 
 const MAX_RETAINED_METRICS = 20000;
 const MAX_SNAPSHOTS = 3;
+const CHART_FLUSH_INTERVAL_MS = 200;
 
 function App() {
   const workerRef = useRef<Worker | null>(null);
@@ -27,6 +28,8 @@ function App() {
   const [speed, setSpeed] = useState<SpeedMode>(10);
   const [running, setRunning] = useState(false);
   const [configDirty, setConfigDirty] = useState(true);
+  const [neuralWeights, setNeuralWeights] = useState<number[] | null>(null);
+  const [dueling, setDueling] = useState(false);
 
   const [metrics, setMetrics] = useState<Metrics[]>([]);
   const [agentSnapshot, setAgentSnapshot] = useState<AgentSnapshot | null>(null);
@@ -34,8 +37,14 @@ function App() {
 
   useEffect(() => {
     let rafId = 0;
-    const flush = () => {
-      if (pendingMetricsRef.current.length > 0) {
+    let lastChartFlush = 0;
+    const flush = (now: number) => {
+      // The agent-strip canvas is cheap to redraw, so it can track every frame.
+      // The chart grid re-renders several recharts SVGs over up to 600 points each —
+      // that's the actual cost, so it's throttled far below 60fps; a data dashboard
+      // doesn't need to visibly update faster than a few times a second.
+      if (now - lastChartFlush >= CHART_FLUSH_INTERVAL_MS && pendingMetricsRef.current.length > 0) {
+        lastChartFlush = now;
         const rows = pendingMetricsRef.current;
         pendingMetricsRef.current = [];
         setMetrics((prev) => {
@@ -62,6 +71,12 @@ function App() {
     };
     send(worker, { type: 'init', params: defaultParams, seed: 1, banker: 'taylor' });
     setConfigDirty(false);
+
+    fetch(`${import.meta.env.BASE_URL}policy-weights.json`)
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error('not found'))))
+      .then((w: number[]) => setNeuralWeights(w))
+      .catch(() => setNeuralWeights(null));
+
     return () => {
       cancelAnimationFrame(rafId);
       worker.terminate();
@@ -76,7 +91,7 @@ function App() {
     const worker = workerRef.current;
     if (!worker) return;
     if (configDirty) {
-      send(worker, { type: 'init', params: draft, seed, banker });
+      send(worker, { type: 'init', params: draft, seed, banker, neuralWeights: neuralWeights ?? undefined });
       pendingMetricsRef.current = [];
       latestSnapshotRef.current = null;
       setMetrics([]);
@@ -139,6 +154,50 @@ function App() {
     setSnapshots([]);
   }
 
+  function runToCompletion(worker: Worker, bankerKind: WorkerBankerKind, seedValue: number, ticksTarget: number): Promise<Metrics[]> {
+    return new Promise((resolve) => {
+      let collected: Metrics[] = [];
+      const handler = (e: MessageEvent<WorkerOutMessage>) => {
+        if (e.data.type !== 'metrics') return;
+        collected = collected.concat(e.data.rows);
+        if (collected.length >= ticksTarget) {
+          worker.removeEventListener('message', handler);
+          send(worker, { type: 'pause' });
+          resolve(collected.slice(0, ticksTarget));
+        }
+      };
+      worker.addEventListener('message', handler);
+      send(worker, { type: 'setSpeed', speed: 'max' });
+      send(worker, {
+        type: 'init',
+        params: draft,
+        seed: seedValue,
+        banker: bankerKind,
+        neuralWeights: bankerKind === 'neural' ? (neuralWeights ?? undefined) : undefined,
+      });
+      send(worker, { type: 'resume' });
+    });
+  }
+
+  async function handleBankerDuel() {
+    const worker = workerRef.current;
+    if (!worker || !neuralWeights || dueling) return;
+    setDueling(true);
+    setRunning(false);
+    const taylorRun = await runToCompletion(worker, 'taylor', seed, 600);
+    const neuralRun = await runToCompletion(worker, 'neural', seed, 600);
+    pendingMetricsRef.current = [];
+    latestSnapshotRef.current = null;
+    setSnapshots((prev) =>
+      prev
+        .concat({ id: snapshotIdRef.current++, metrics: taylorRun }, { id: snapshotIdRef.current++, metrics: neuralRun })
+        .slice(-MAX_SNAPSHOTS),
+    );
+    setMetrics(neuralRun);
+    setConfigDirty(true);
+    setDueling(false);
+  }
+
   return (
     <div className="app">
       <Sidebar
@@ -148,6 +207,7 @@ function App() {
         onDraftChange={handleDraftChange}
         banker={banker}
         onBankerChange={handleBankerChange}
+        neuralAvailable={neuralWeights !== null}
         manualRate={manualRate}
         onManualRateChange={handleManualRateChange}
         speed={speed}
@@ -167,6 +227,9 @@ function App() {
               Clear snapshots ({snapshots.length})
             </button>
           )}
+          <button className="btn btn-small" onClick={handleBankerDuel} disabled={!neuralWeights || dueling}>
+            {dueling ? 'Dueling…' : 'Banker duel: Taylor vs Neural'}
+          </button>
         </div>
         <ChartGrid metrics={metrics} snapshots={snapshots} />
         <AgentStrip snapshot={agentSnapshot} />

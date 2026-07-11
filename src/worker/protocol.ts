@@ -2,7 +2,7 @@ import type { Params } from '../sim/params';
 import type { Metrics } from '../sim/types';
 
 export type SpeedMode = 1 | 10 | 100 | 'max';
-export type WorkerBankerKind = 'taylor' | 'manual';
+export type WorkerBankerKind = 'taylor' | 'manual' | 'neural';
 
 export interface HouseholdSnapshot {
   employed: boolean;
@@ -34,7 +34,7 @@ export interface AgentSnapshot {
 }
 
 export type WorkerInMessage =
-  | { type: 'init'; params: Params; seed: number; banker: WorkerBankerKind }
+  | { type: 'init'; params: Params; seed: number; banker: WorkerBankerKind; neuralWeights?: number[] }
   | { type: 'setSpeed'; speed: SpeedMode }
   | { type: 'pause' }
   | { type: 'resume' }

@@ -8,6 +8,7 @@ export interface SidebarProps {
   onDraftChange: (patch: Partial<Params>) => void;
   banker: WorkerBankerKind;
   onBankerChange: (banker: WorkerBankerKind) => void;
+  neuralAvailable: boolean;
   manualRate: number;
   onManualRateChange: (rate: number) => void;
   speed: SpeedMode;
@@ -146,6 +147,9 @@ export function Sidebar(props: SidebarProps) {
         >
           <option value="taylor">Taylor rule</option>
           <option value="manual">Manual</option>
+          <option value="neural" disabled={!props.neuralAvailable}>
+            Neural {props.neuralAvailable ? '' : '(training…)'}
+          </option>
         </select>
       </label>
 

@@ -1,6 +1,6 @@
 /// <reference lib="webworker" />
 import { createSim, tick } from '../sim/sim';
-import { createTaylorBanker, createManualBanker } from '../sim/bankers';
+import { createTaylorBanker, createManualBanker, createNeuralBanker } from '../sim/bankers';
 import type { Params } from '../sim/params';
 import type { Metrics, SimState } from '../sim/types';
 import type { AgentSnapshot, SpeedMode, WorkerBankerKind, WorkerInMessage, WorkerOutMessage } from './protocol';
@@ -16,14 +16,17 @@ let speed: SpeedMode = 10;
 let lastParams: Params | null = null;
 let lastSeed = 1;
 let lastBanker: WorkerBankerKind = 'taylor';
+let lastNeuralWeights: number[] | undefined;
 const manualRateBox = { value: 0.03 };
 
 function post(msg: WorkerOutMessage): void {
   ctx.postMessage(msg);
 }
 
-function makeBanker(kind: WorkerBankerKind, params: Params) {
-  return kind === 'manual' ? createManualBanker(() => manualRateBox.value) : createTaylorBanker(params);
+function makeBanker(kind: WorkerBankerKind, params: Params, neuralWeights?: number[]) {
+  if (kind === 'manual') return createManualBanker(() => manualRateBox.value);
+  if (kind === 'neural' && neuralWeights) return createNeuralBanker(neuralWeights, params);
+  return createTaylorBanker(params);
 }
 
 function snapshotOf(s: SimState): AgentSnapshot {
@@ -48,12 +51,13 @@ function snapshotOf(s: SimState): AgentSnapshot {
   };
 }
 
-function initSim(params: Params, seed: number, banker: WorkerBankerKind): void {
+function initSim(params: Params, seed: number, banker: WorkerBankerKind, neuralWeights?: number[]): void {
   lastParams = params;
   lastSeed = seed;
   lastBanker = banker;
+  lastNeuralWeights = neuralWeights;
   running = false;
-  state = createSim(params, seed, makeBanker(banker, params));
+  state = createSim(params, seed, makeBanker(banker, params, neuralWeights));
   post({ type: 'agentSnapshot', snapshot: snapshotOf(state) });
 }
 
@@ -70,7 +74,7 @@ ctx.onmessage = (e: MessageEvent<WorkerInMessage>) => {
   const msg = e.data;
   switch (msg.type) {
     case 'init':
-      initSim(msg.params, msg.seed, msg.banker);
+      initSim(msg.params, msg.seed, msg.banker, msg.neuralWeights);
       break;
     case 'setSpeed':
       speed = msg.speed;
@@ -85,7 +89,7 @@ ctx.onmessage = (e: MessageEvent<WorkerInMessage>) => {
       manualRateBox.value = msg.rate;
       break;
     case 'reset':
-      if (lastParams) initSim(lastParams, lastSeed, lastBanker);
+      if (lastParams) initSim(lastParams, lastSeed, lastBanker, lastNeuralWeights);
       break;
   }
 };

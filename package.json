@@ -9,6 +9,7 @@
     "preview": "vite preview",
     "test": "vitest run",
     "train": "tsx scripts/train.ts",
+    "evaluate": "tsx scripts/evaluate.ts",
     "headless": "tsx scripts/headless.ts"
   },
   "dependencies": {
