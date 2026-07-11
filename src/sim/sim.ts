@@ -1,4 +1,4 @@
-import { createRng } from './rng';
+import { createRng, type Rng } from './rng';
 import type { Params } from './params';
 import type {
   Bank,
@@ -120,11 +120,37 @@ function bankCapitalRatio(state: SimState, bank: Bank): number {
   return bank.loans > 1e-9 ? bankCapital(state, bank) / bank.loans : 1;
 }
 
-function moneySupply(state: SimState): number {
-  let sum = 0;
-  for (const h of state.households) sum += h.deposits;
-  for (const f of state.firms) sum += f.liquidity;
-  return sum;
+// Single O(households + firms) pass for all banks' deposits, indexed by bankId —
+// used at the few points in the tick where every bank's ratio is needed at once,
+// instead of the O(banks x (households + firms)) cost of calling bankDeposits per bank.
+function depositsByBank(state: SimState): number[] {
+  const deposits = new Array<number>(state.banks.length).fill(0);
+  for (const h of state.households) deposits[h.bankId] += h.deposits;
+  for (const f of state.firms) if (f.alive) deposits[f.bankId] += f.liquidity;
+  return deposits;
+}
+
+function capitalRatioFromDeposits(bank: Bank, deposits: number): number {
+  return bank.loans > 1e-9 ? (bank.reserves + bank.loans - deposits) / bank.loans : 1;
+}
+
+// Partial Fisher-Yates against a scratch array that's copied from the source ONCE per
+// tick and reused (re-scrambled a little further) across every household's draw within
+// that tick — each draw only touches k positions instead of re-copying/reshuffling all
+// n firms. Order doesn't need to reset between households: the scratch array always
+// contains every firm exactly once, so k fresh random swaps yield a uniformly random
+// k-subset regardless of what order it was already in. Called once per household per
+// tick (200x), so this is the hottest inner loop in the whole simulation.
+function sampleFirmsInto(rng: Rng, scratch: Firm[], k: number): Firm[] {
+  const n = scratch.length;
+  if (k >= n) return scratch.slice();
+  for (let i = 0; i < k; i++) {
+    const j = i + Math.floor(rng.next() * (n - i));
+    const tmp = scratch[i];
+    scratch[i] = scratch[j];
+    scratch[j] = tmp;
+  }
+  return scratch.slice(0, k);
 }
 
 function applyShock(state: SimState, shock: Shock): void {
@@ -169,6 +195,7 @@ export function tick(state: SimState, pendingShocks: Shock[] = []): Metrics {
 
   // --- Step 1: policy ---------------------------------------------------
   if (state.tick % params.ticksPerPolicyDecision === 0) {
+    const depositsSnapshot0 = depositsByBank(state);
     const totalCredit = state.banks.reduce((s, b) => s + b.loans, 0);
     const creditNTicksAgo = state.creditHistory[0] ?? totalCredit;
     const creditGrowth = creditNTicksAgo > 1e-9 ? totalCredit / creditNTicksAgo - 1 : 0;
@@ -178,7 +205,7 @@ export function tick(state: SimState, pendingShocks: Shock[] = []): Metrics {
       outputGapEMA: state.outputGapEMA,
       creditGrowth,
       lastRate: state.policyRate,
-      minBankCapitalRatio: Math.min(...state.banks.map((b) => bankCapitalRatio(state, b))),
+      minBankCapitalRatio: Math.min(...state.banks.map((b, i) => capitalRatioFromDeposits(b, depositsSnapshot0[i]))),
     };
     state.policyRate = clamp(state.banker(obs), 0, 1);
   }
@@ -187,6 +214,9 @@ export function tick(state: SimState, pendingShocks: Shock[] = []): Metrics {
 
   // --- Step 2: firm planning ---------------------------------------------
   const plannedVacancies = new Map<number, number>();
+  // Kept in sync as loans are issued below, so each firm's check reflects loans already
+  // granted to earlier firms this tick — same as recomputing bankDeposits per firm, in O(1).
+  const step2Deposits = depositsByBank(state);
   for (const firm of state.firms) {
     if (!firm.alive) continue;
     const target = firm.demandMA * params.productionTargetMultiplier;
@@ -216,7 +246,7 @@ export function tick(state: SimState, pendingShocks: Shock[] = []): Metrics {
       const bank = state.banks[firm.bankId];
       // A new loan raises both firm liquidity (deposits) and bank.loans by cashNeeded,
       // so capital (reserves + loans - deposits) is unchanged by the loan itself.
-      const postLoanCapital = bankCapital(state, bank);
+      const postLoanCapital = bank.reserves + bank.loans - step2Deposits[bank.id];
       const postLoanLoans = bank.loans + cashNeeded;
       const postLoanRatio = postLoanLoans > 1e-9 ? postLoanCapital / postLoanLoans : 1;
       const annualizedRevenue = firm.demandMA * firm.price * 12;
@@ -225,6 +255,7 @@ export function tick(state: SimState, pendingShocks: Shock[] = []): Metrics {
         firm.liquidity += cashNeeded;
         firm.loan += cashNeeded;
         bank.loans += cashNeeded;
+        step2Deposits[bank.id] += cashNeeded;
         flows.loansIssued += cashNeeded;
       }
     }
@@ -233,16 +264,20 @@ export function tick(state: SimState, pendingShocks: Shock[] = []): Metrics {
   // --- Step 3: labor market -----------------------------------------------
   const unemployed = state.households.filter((h) => h.employerId === null);
   rng.shuffle(unemployed);
+  // Maintained instead of re-filtered every attempt (same content/order a fresh filter
+  // would give at each point — removed exactly when a firm's vacancies reach 0).
+  const activeVacancyFirms = state.firms.filter((f) => f.alive && f.vacancies > 0);
   for (const h of unemployed) {
     for (let attempt = 0; attempt < params.jobSearchAttempts; attempt++) {
-      const candidates = state.firms.filter((f) => f.alive && f.vacancies > 0);
-      if (candidates.length === 0) break;
-      const firm = rng.pick(candidates);
+      if (activeVacancyFirms.length === 0) break;
+      const idx = Math.floor(rng.next() * activeVacancyFirms.length);
+      const firm = activeVacancyFirms[idx];
       if (firm.wageOffer >= h.reservationWage) {
         h.employerId = firm.id;
         h.wage = firm.wageOffer;
         firm.employees.push(h.id);
         firm.vacancies -= 1;
+        if (firm.vacancies === 0) activeVacancyFirms.splice(idx, 1);
         break;
       }
     }
@@ -307,7 +342,9 @@ export function tick(state: SimState, pendingShocks: Shock[] = []): Metrics {
   // --- Step 6: consumption ---------------------------------------------------
   const realRateSignal = clamp(state.policyRate - state.inflationEMA, -params.realRateSignalClamp, params.realRateSignalClamp);
   const confidenceFactor = state.confidenceShock ? state.confidenceShock.factor : 1;
-  const soldByFirm = new Map<number, number>();
+  const soldByFirm = new Array<number>(state.firms.length).fill(0);
+  const aliveFirms = state.firms.filter((f) => f.alive); // firm.alive doesn't change during consumption
+  const shopScratch = aliveFirms.slice();
   for (const h of state.households) {
     const monthlyIncome = h.employerId !== null ? h.wage * (1 - params.taxRate) : benefit;
     const wageShare = params.consumptionWageShare * confidenceFactor;
@@ -315,10 +352,9 @@ export function tick(state: SimState, pendingShocks: Shock[] = []): Metrics {
       wageShare * monthlyIncome + params.consumptionWealthShare * h.deposits * (1 - params.consumptionRealRateSensitivity * realRateSignal);
     budget = Math.max(0, budget);
 
-    const aliveFirms = state.firms.filter((f) => f.alive);
     if (aliveFirms.length === 0) continue;
     const sampleSize = Math.min(params.numFirmsToSample, aliveFirms.length);
-    const sample = rng.shuffle([...aliveFirms]).slice(0, sampleSize).sort((a, b) => a.price - b.price);
+    const sample = sampleFirmsInto(rng, shopScratch, sampleSize).sort((a, b) => a.price - b.price);
     for (const firm of sample) {
       if (budget <= 1e-9 || firm.inventory <= 1e-9) continue;
       const units = Math.min(budget / firm.price, firm.inventory);
@@ -327,7 +363,7 @@ export function tick(state: SimState, pendingShocks: Shock[] = []): Metrics {
       firm.liquidity += cost;
       h.deposits -= cost;
       budget -= cost;
-      soldByFirm.set(firm.id, (soldByFirm.get(firm.id) ?? 0) + units);
+      soldByFirm[firm.id] += units;
     }
   }
   if (state.confidenceShock) {
@@ -337,7 +373,7 @@ export function tick(state: SimState, pendingShocks: Shock[] = []): Metrics {
 
   for (const firm of state.firms) {
     if (!firm.alive) continue;
-    const sold = soldByFirm.get(firm.id) ?? 0;
+    const sold = soldByFirm[firm.id];
     flows.gdp += sold * firm.price;
     flows.realGdp += sold;
     firm.demandMA = params.demandMaDecay * firm.demandMA + (1 - params.demandMaDecay) * sold;
@@ -346,7 +382,7 @@ export function tick(state: SimState, pendingShocks: Shock[] = []): Metrics {
   // --- Step 7: pricing ---------------------------------------------------
   for (const firm of state.firms) {
     if (!firm.alive) continue;
-    const sold = soldByFirm.get(firm.id) ?? 0;
+    const sold = soldByFirm[firm.id];
     const inventoryBeforeSale = firm.inventory + sold;
     if (inventoryBeforeSale > 1e-9 && sold >= params.soldOutThreshold * inventoryBeforeSale) {
       firm.price *= 1 + rng.uniform(0, params.priceRaiseMax);
@@ -439,7 +475,11 @@ export function tick(state: SimState, pendingShocks: Shock[] = []): Metrics {
 
   state.govBalance += flows.govRevenue - flows.govSpending;
 
-  const moneySupplyAfter = moneySupply(state);
+  // moneySupply = sum of household deposits + alive firm liquidity, which is exactly
+  // what finalDeposits already sums (grouped by bank) — reuse it instead of a second
+  // full households+firms pass.
+  const finalDeposits = depositsByBank(state);
+  const moneySupplyAfter = finalDeposits.reduce((a, b) => a + b, 0);
 
   const metrics: Metrics = {
     tick: state.tick,
@@ -452,7 +492,7 @@ export function tick(state: SimState, pendingShocks: Shock[] = []): Metrics {
     policyRate: state.policyRate,
     avgWage,
     totalCredit,
-    bankCapitalRatios: state.banks.map((b) => bankCapitalRatio(state, b)),
+    bankCapitalRatios: state.banks.map((b, i) => capitalRatioFromDeposits(b, finalDeposits[i])),
     giniWealth: gini(state.households.map((h) => h.deposits)),
     bankruptciesThisTick: flows.bankruptcies,
     bankFailuresThisTick: flows.bankFailures,

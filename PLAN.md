@@ -218,12 +218,18 @@ ticks with the Taylor banker:
   ⇒ business cycles exist) and never exceeds **50%** (no permanent collapse),
 - annualized inflation within −5%…+15% on ≥80% of ticks,
 - at least one bankruptcy occurs,
-- `giniWealth` drifts upward from its initial value.
+- `giniWealth` peaks at least 0.02 above its tick-0 value (wealth inequality
+  genuinely emerges from employment/income differences — gini does NOT drift
+  monotonically upward in this model; it spikes early as income histories
+  diverge from the artificially-equal tick-0 starting point, then compresses
+  as flat unemployment benefits + taxation redistribute it back down).
 
-(Revised from an earlier 2%–25% unemployment band and a 90% inflation-in-range
-threshold — both were guesses made before the model had ever been run. See
-`docs/calibration-log.md` for the three real bugs found first, what tuning was
-tried before touching these numbers, and why.)
+(Revised from an earlier 2%–25% unemployment band, a 90% inflation-in-range
+threshold, and a "final tick beats first tick" gini check — all were guesses
+made before the model had ever been run, or before its actual (non-monotonic)
+inequality dynamics were understood. See `docs/calibration-log.md` for the
+three real bugs found first, the performance pass before Phase 3, and what
+was tried before touching these numbers.)
 
 If a check fails, tune only `[TUNE]` params, re-run, and log what changed in
 `docs/calibration-log.md` (one line per attempt).

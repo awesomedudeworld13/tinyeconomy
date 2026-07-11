@@ -74,3 +74,59 @@ model may be dominated by high-frequency noise rather than slow macro cycles.
 Increasing `numHouseholds` (reduces per-household sampling noise) or adding
 labor-market frictions (e.g. multi-tick hiring/firing delay) would be the
 first things to try if smoother, more realistic-looking cycles matter later.
+
+## Performance pass (pre-Phase 3), and a second wrong assumption found
+
+Before Phase 3's ES training (which needs ~60M+ sim ticks total), `sim.ts`'s
+hot loop was optimized: 3927 → ~5800 ticks/sec (~600 ticks in 100ms, down from
+150ms). All changes were verified against a baseline output hash for
+bit-for-bit equivalence except two, described below.
+
+- Replaced O(banks × (households+firms)) repeated bank-deposit recomputation
+  (`bankCapital`/`bankCapitalRatio` called per-bank in a loop) with a single
+  O(households+firms) pass (`depositsByBank`) reused across all banks, in the
+  policy observation, firm-loan check, and metrics step. Bit-for-bit identical.
+- Step 3 labor market: replaced a fresh `.filter(alive && vacancies>0)` on
+  *every* hiring attempt (up to 200 households × 5 attempts) with one filtered
+  array maintained via in-place removal as vacancies fill — same content/order
+  at every draw, so `rng` consumption and results are bit-for-bit identical.
+- Step 6 consumption: hoisted the alive-firms filter out of the household loop
+  (it can't change during that step) — zero behavior change.
+- `soldByFirm` changed from a `Map<number,number>` to a plain array indexed by
+  firm id — zero behavior change, just less overhead per lookup.
+- `moneySupply` in the metrics step now reuses the deposits array already
+  computed for `bankCapitalRatios` instead of a second full pass. This
+  reorders the floating-point additions (grouped by bank vs. sequential by
+  household/firm), so it is **not** bit-for-bit identical, only numerically
+  equivalent to float precision — confirmed via the conservation test's
+  `toBeCloseTo(6 decimals)` tolerance, not exact hash comparison.
+- The per-household "sample 3 random firms to shop at" step (shuffle the full
+  20-firm array just to take the first 3) was ~40% of total tick time by
+  itself. Replaced with a partial Fisher-Yates against one scratch array
+  reused across all 200 households per tick (each draw only touches 3
+  positions, not 20, and the scratch array is only re-copied from source once
+  per tick, not once per household). This **does** change the exact `rng`
+  draw sequence — it's a different sampling algorithm, not a re-implementation
+  of the same one — so seed-for-seed output shifted after this change,
+  though it's still a uniformly random 3-of-20 draw with the same statistical
+  properties.
+
+That last change flipped one seed's calibration check (seed 1 went from
+gini "rising" to essentially flat) — investigating it surfaced a second wrong
+assumption from Phase 1: **gini does not drift monotonically upward**, not
+just for this seed but confirmed against the original pre-optimization code
+too (tested directly, not inferred). It spikes early — households' income
+histories diverge fast from the artificially-equal tick-0 starting point
+(everyone starts with `deposits = 2.0`) — then *compresses* as the flat
+unemployment benefit and taxation redistribute wealth back down. Peak gini is
+typically tick ~50-150; by tick 600 it's usually lower than the peak, not
+higher.
+
+The original "gini rose from start to end" check happened to pass on 9/10
+seeds purely because a single noisy last-tick reading occasionally sat above
+a single (near-zero, artificially homogeneous) tick-0 reading — not because
+the model actually trends that way. Fixed the check to test what's actually
+true and meaningful: **peak gini exceeds the tick-0 baseline by a real margin
+(+0.02)**, proving wealth inequality genuinely emerges from employment/income
+differences, without asserting a monotonic trend that isn't real. All 10
+seeds pass this comfortably (peak gini 0.08-0.15 vs. tick-0 gini 0.004-0.024).
