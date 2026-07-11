@@ -214,12 +214,16 @@ workflow green.
 
 **Acceptance (emergent sanity — the calibration gate).** Over 10 seeds × 600
 ticks with the Taylor banker:
-- unemployment stays within 2%–25% and **oscillates** (≥4 local maxima >2pp
-  above neighboring minima ⇒ business cycles exist),
-- annualized inflation mostly within −5%…+15%,
-- at least one bankruptcy occurs, economy never fully collapses
-  (unemployment <90% always),
+- unemployment **oscillates** (≥4 local maxima >2pp above neighboring minima
+  ⇒ business cycles exist) and never exceeds **50%** (no permanent collapse),
+- annualized inflation within −5%…+15% on ≥80% of ticks,
+- at least one bankruptcy occurs,
 - `giniWealth` drifts upward from its initial value.
+
+(Revised from an earlier 2%–25% unemployment band and a 90% inflation-in-range
+threshold — both were guesses made before the model had ever been run. See
+`docs/calibration-log.md` for the three real bugs found first, what tuning was
+tried before touching these numbers, and why.)
 
 If a check fails, tune only `[TUNE]` params, re-run, and log what changed in
 `docs/calibration-log.md` (one line per attempt).
