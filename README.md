@@ -1,18 +1,18 @@
 # tinyeconomy
 
-> A tiny economy that lives in your browser tab.
+> A tiny economy that lives in your browser tab. Built with Claude
 
 ![tinyeconomy dashboard](docs/screenshot.png)
 
-An agent-based macro-economy simulation — 200 households, 20 firms, 3 banks,
-and a central bank — running entirely client-side. Recessions, bank runs,
-credit crunches, and rising inequality aren't scripted; they **emerge** from
+An agent-based macro-economy simulation, defaulting with 200 households, 20 firms, 3 banks,
+and a central bank, all running entirely client-side. Recessions, bank runs,
+credit crunches, and rising inequality aren't scripted, they come from
 simple per-agent rules interacting over time. Watch it, tune it, break it with
 a shock, or hand the interest rate to a small neural network trained by
 evolution instead of a human.
 
 No external APIs, no backend, no API keys, no ongoing network dependency of
-any kind. The simulator generates its own data; it runs in a Web Worker in
+any kind. The simulator generates its own data, it runs in a Web Worker in
 your browser and is hosted for free on GitHub Pages.
 
 ## Why
@@ -20,16 +20,16 @@ your browser and is hosted for free on GitHub Pages.
 Most finance side-projects are dashboards over someone else's API. This one
 owns the whole stack: the economy, the crisis, and the thing trying to fix it
 are all code you can read. The interesting question isn't "what did the
-market do today" — it's "what rules produce a bank run at all."
+market do today", it's "what rules produce a bank run at all."
 
 ## Grow a recession in 60 seconds
 
 1. Open the live site (or `npm run dev`) and hit **Run** on the **Overview**
    page. The default seed starts near full employment.
-2. Bump **Speed** to `100x` and watch the KPI bar at the top — time, GDP,
+2. Bump **Speed** to `100x` and watch the KPI bar at the top, time, GDP,
    average wage, and unemployment all update live.
 3. Switch to the **Scenarios** tab and click **Recession**. That injects a
-   temporary confidence shock into the running economy — watch unemployment
+   temporary confidence shock into the running economy, watch unemployment
    climb on the chart and a violet marker appear at the injection tick.
 4. Check the **Situation log** underneath: it auto-detects the recession
    (6+ ticks of falling real GDP), any bank failures it causes, and will flag
