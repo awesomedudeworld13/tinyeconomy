@@ -10,7 +10,8 @@
     "test": "vitest run",
     "train": "tsx scripts/train.ts",
     "evaluate": "tsx scripts/evaluate.ts",
-    "headless": "tsx scripts/headless.ts"
+    "headless": "tsx scripts/headless.ts",
+    "validate": "tsx scripts/validate.ts"
   },
   "dependencies": {
     "react": "^19.2.7",
