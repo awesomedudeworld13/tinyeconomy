@@ -16,9 +16,17 @@ export interface RunSnapshot {
   metrics: Metrics[];
 }
 
+export interface ShockMarker {
+  tick: number;
+  label: string;
+}
+
 export interface ChartGridProps {
   metrics: Metrics[];
   snapshots: RunSnapshot[];
+  shockMarkers: ShockMarker[];
+  /** 'compact' shows the 3 headline charts with no window slider, for the Overview page. */
+  variant?: 'compact' | 'full';
 }
 
 const WINDOW_SIZE = 600;
@@ -26,6 +34,7 @@ const SNAPSHOT_COLORS = ['#f59e0b', '#38bdf8', '#a78bfa'];
 const LIVE_COLOR = '#22c55e';
 const DANGER_COLOR = '#ef4444';
 const WARN_COLOR = '#f59e0b';
+const SHOCK_COLOR = '#a78bfa';
 
 type Row = Record<string, number | undefined> & { tick: number };
 
@@ -65,12 +74,16 @@ function MetricChart(props: {
   referenceLine?: number;
   bankFailureMarkers?: boolean;
   bankruptcyDots?: boolean;
+  shockMarkers: ShockMarker[];
   formatValue?: (v: number) => string;
 }) {
   const { rows, dataKeyBase, snapshotCount } = props;
   const failureTicks = props.bankFailureMarkers
     ? rows.filter((r) => r.live_bankFailureMarker === 1).map((r) => r.tick)
     : [];
+  const windowStart = rows[0]?.tick ?? 0;
+  const windowEnd = rows[rows.length - 1]?.tick ?? 0;
+  const visibleShocks = props.shockMarkers.filter((s) => s.tick >= windowStart && s.tick <= windowEnd);
   const latest = rows[rows.length - 1]?.[`live_${dataKeyBase}`];
   const format = props.formatValue ?? ((v: number) => v.toFixed(1));
 
@@ -80,7 +93,7 @@ function MetricChart(props: {
         <h3>{props.title}</h3>
         {latest !== undefined && <span className="chart-card-value">{format(latest)}</span>}
       </div>
-      <ResponsiveContainer width="100%" height={180}>
+      <ResponsiveContainer width="100%" height={200}>
         <ComposedChart data={rows} margin={{ top: 4, right: 8, left: 0, bottom: 0 }}>
           <XAxis dataKey="tick" tick={{ fontSize: 10 }} stroke="var(--chart-axis)" />
           <YAxis tick={{ fontSize: 10 }} stroke="var(--chart-axis)" width={40} />
@@ -92,7 +105,17 @@ function MetricChart(props: {
             <ReferenceLine y={props.referenceLine} stroke="var(--chart-axis)" strokeDasharray="2 2" />
           )}
           {failureTicks.map((t) => (
-            <ReferenceLine key={t} x={t} stroke={DANGER_COLOR} strokeOpacity={0.6} />
+            <ReferenceLine key={`fail-${t}`} x={t} stroke={DANGER_COLOR} strokeOpacity={0.6} />
+          ))}
+          {visibleShocks.map((s) => (
+            <ReferenceLine
+              key={`shock-${s.tick}-${s.label}`}
+              x={s.tick}
+              stroke={SHOCK_COLOR}
+              strokeOpacity={0.7}
+              strokeDasharray="3 2"
+              label={{ value: s.label, position: 'insideTopLeft', fontSize: 9, fill: SHOCK_COLOR }}
+            />
           ))}
           <Line
             type="monotone"
@@ -126,7 +149,8 @@ function MetricChart(props: {
 }
 
 export function ChartGrid(props: ChartGridProps) {
-  const maxOffset = Math.max(0, props.metrics.length - WINDOW_SIZE);
+  const compact = props.variant === 'compact';
+  const maxOffset = compact ? 0 : Math.max(0, props.metrics.length - WINDOW_SIZE);
   const [windowOffset, setWindowOffset] = useState(0);
   const clampedOffset = Math.min(windowOffset, maxOffset);
 
@@ -161,6 +185,7 @@ export function ChartGrid(props: ChartGridProps) {
         rows={rows}
         dataKeyBase="realGdp"
         snapshotCount={snapshotCount}
+        shockMarkers={props.shockMarkers}
         bankruptcyDots
         bankFailureMarkers
         formatValue={(v) => v.toFixed(0)}
@@ -170,6 +195,7 @@ export function ChartGrid(props: ChartGridProps) {
         rows={rows}
         dataKeyBase="inflation"
         snapshotCount={snapshotCount}
+        shockMarkers={props.shockMarkers}
         referenceLine={2}
         formatValue={(v) => `${v.toFixed(2)}%`}
       />
@@ -178,29 +204,37 @@ export function ChartGrid(props: ChartGridProps) {
         rows={rows}
         dataKeyBase="unemployment"
         snapshotCount={snapshotCount}
+        shockMarkers={props.shockMarkers}
         formatValue={(v) => `${v.toFixed(1)}%`}
       />
-      <MetricChart
-        title="Policy rate %"
-        rows={rows}
-        dataKeyBase="policyRate"
-        snapshotCount={snapshotCount}
-        formatValue={(v) => `${v.toFixed(2)}%`}
-      />
-      <MetricChart
-        title="Total credit"
-        rows={rows}
-        dataKeyBase="totalCredit"
-        snapshotCount={snapshotCount}
-        formatValue={(v) => v.toFixed(0)}
-      />
-      <MetricChart
-        title="Gini (wealth)"
-        rows={rows}
-        dataKeyBase="giniWealth"
-        snapshotCount={snapshotCount}
-        formatValue={(v) => v.toFixed(3)}
-      />
+      {!compact && (
+        <>
+          <MetricChart
+            title="Policy rate %"
+            rows={rows}
+            dataKeyBase="policyRate"
+            snapshotCount={snapshotCount}
+            shockMarkers={props.shockMarkers}
+            formatValue={(v) => `${v.toFixed(2)}%`}
+          />
+          <MetricChart
+            title="Total credit"
+            rows={rows}
+            dataKeyBase="totalCredit"
+            snapshotCount={snapshotCount}
+            shockMarkers={props.shockMarkers}
+            formatValue={(v) => v.toFixed(0)}
+          />
+          <MetricChart
+            title="Gini (wealth)"
+            rows={rows}
+            dataKeyBase="giniWealth"
+            snapshotCount={snapshotCount}
+            shockMarkers={props.shockMarkers}
+            formatValue={(v) => v.toFixed(3)}
+          />
+        </>
+      )}
     </div>
   );
 }

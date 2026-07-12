@@ -1,5 +1,5 @@
 import type { Params } from '../sim/params';
-import type { Metrics } from '../sim/types';
+import type { Metrics, Shock } from '../sim/types';
 
 export type SpeedMode = 1 | 10 | 100 | 'max';
 export type WorkerBankerKind = 'taylor' | 'manual' | 'neural';
@@ -34,13 +34,16 @@ export interface AgentSnapshot {
 }
 
 export type WorkerInMessage =
-  | { type: 'init'; params: Params; seed: number; banker: WorkerBankerKind; neuralWeights?: number[] }
+  | { type: 'init'; params: Params; seed: number; banker: WorkerBankerKind; neuralWeights?: number[]; durationTicks?: number }
   | { type: 'setSpeed'; speed: SpeedMode }
   | { type: 'pause' }
   | { type: 'resume' }
   | { type: 'setManualRate'; rate: number }
-  | { type: 'reset' };
+  | { type: 'reset' }
+  | { type: 'injectShock'; shock: Shock; label: string };
 
 export type WorkerOutMessage =
   | { type: 'metrics'; rows: Metrics[] }
-  | { type: 'agentSnapshot'; snapshot: AgentSnapshot };
+  | { type: 'agentSnapshot'; snapshot: AgentSnapshot }
+  | { type: 'shockApplied'; tick: number; label: string }
+  | { type: 'runComplete' };

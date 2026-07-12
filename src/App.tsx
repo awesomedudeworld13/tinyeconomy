@@ -1,15 +1,33 @@
 import { useEffect, useRef, useState } from 'react';
 import { Sidebar } from './ui/Sidebar';
-import { ChartGrid, type RunSnapshot } from './ui/ChartGrid';
+import { ChartGrid, type RunSnapshot, type ShockMarker } from './ui/ChartGrid';
 import { AgentStrip } from './ui/AgentStrip';
-import { HelpDialog } from './ui/HelpDialog';
+import { CrisisLog } from './ui/CrisisLog';
+import { AboutPage } from './ui/AboutPage';
+import { KpiBar } from './ui/KpiBar';
 import { defaultParams, type Params } from './sim/params';
-import type { Metrics } from './sim/types';
+import type { Metrics, Shock } from './sim/types';
 import type { AgentSnapshot, SpeedMode, WorkerBankerKind, WorkerInMessage, WorkerOutMessage } from './worker/protocol';
 
 const MAX_RETAINED_METRICS = 20000;
 const MAX_SNAPSHOTS = 3;
 const CHART_FLUSH_INTERVAL_MS = 200;
+const DEFAULT_DURATION_TICKS = 120; // 10 simulated years
+
+const SHOCK_PRESETS: { label: string; shock: Shock }[] = [
+  { label: 'Recession', shock: { type: 'confidence', factor: 0.7, ticks: 12 } },
+  { label: 'Oil shock', shock: { type: 'productivity', factor: 0.9 } },
+  { label: 'Banking crisis', shock: { type: 'bankCapital', bankId: 0, loss: 0.5 } },
+  { label: 'Wage spiral', shock: { type: 'wageShock', factor: 1.15 } },
+];
+
+const PAGES = [
+  { id: 'overview', label: 'Overview' },
+  { id: 'analytics', label: 'Analytics' },
+  { id: 'scenarios', label: 'Scenarios' },
+  { id: 'about', label: 'About' },
+] as const;
+type PageId = (typeof PAGES)[number]['id'];
 
 function App() {
   const workerRef = useRef<Worker | null>(null);
@@ -22,20 +40,22 @@ function App() {
   const pendingMetricsRef = useRef<Metrics[]>([]);
   const latestSnapshotRef = useRef<AgentSnapshot | null>(null);
 
+  const [page, setPage] = useState<PageId>('overview');
   const [draft, setDraft] = useState<Params>(defaultParams);
   const [seed, setSeed] = useState(1);
   const [banker, setBanker] = useState<WorkerBankerKind>('taylor');
   const [manualRate, setManualRate] = useState(0.03);
   const [speed, setSpeed] = useState<SpeedMode>(10);
+  const [duration, setDuration] = useState<number | undefined>(DEFAULT_DURATION_TICKS);
   const [running, setRunning] = useState(false);
   const [configDirty, setConfigDirty] = useState(true);
   const [neuralWeights, setNeuralWeights] = useState<number[] | null>(null);
   const [dueling, setDueling] = useState(false);
-  const [helpOpen, setHelpOpen] = useState(false);
 
   const [metrics, setMetrics] = useState<Metrics[]>([]);
   const [agentSnapshot, setAgentSnapshot] = useState<AgentSnapshot | null>(null);
   const [snapshots, setSnapshots] = useState<RunSnapshot[]>([]);
+  const [shockMarkers, setShockMarkers] = useState<ShockMarker[]>([]);
 
   useEffect(() => {
     let rafId = 0;
@@ -69,9 +89,14 @@ function App() {
         pendingMetricsRef.current.push(...msg.rows);
       } else if (msg.type === 'agentSnapshot') {
         latestSnapshotRef.current = msg.snapshot;
+      } else if (msg.type === 'shockApplied') {
+        setShockMarkers((prev) => prev.concat({ tick: msg.tick, label: msg.label }));
+      } else if (msg.type === 'runComplete') {
+        setRunning(false);
+        setConfigDirty(true);
       }
     };
-    send(worker, { type: 'init', params: defaultParams, seed: 1, banker: 'taylor' });
+    send(worker, { type: 'init', params: defaultParams, seed: 1, banker: 'taylor', durationTicks: DEFAULT_DURATION_TICKS });
     setConfigDirty(false);
 
     fetch(`${import.meta.env.BASE_URL}policy-weights.json`)
@@ -93,10 +118,11 @@ function App() {
     const worker = workerRef.current;
     if (!worker) return;
     if (configDirty) {
-      send(worker, { type: 'init', params: draft, seed, banker, neuralWeights: neuralWeights ?? undefined });
+      send(worker, { type: 'init', params: draft, seed, banker, neuralWeights: neuralWeights ?? undefined, durationTicks: duration });
       pendingMetricsRef.current = [];
       latestSnapshotRef.current = null;
       setMetrics([]);
+      setShockMarkers([]);
       setConfigDirty(false);
     }
     send(worker, { type: 'resume' });
@@ -115,7 +141,13 @@ function App() {
     pendingMetricsRef.current = [];
     latestSnapshotRef.current = null;
     setMetrics([]);
+    setShockMarkers([]);
     setRunning(false);
+  }
+
+  function handleInjectShock(preset: { label: string; shock: Shock }) {
+    if (!workerRef.current) return;
+    send(workerRef.current, { type: 'injectShock', shock: preset.shock, label: preset.label });
   }
 
   function handleDraftChange(patch: Partial<Params>) {
@@ -130,6 +162,11 @@ function App() {
 
   function handleBankerChange(next: WorkerBankerKind) {
     setBanker(next);
+    setConfigDirty(true);
+  }
+
+  function handleDurationChange(next: number | undefined) {
+    setDuration(next);
     setConfigDirty(true);
   }
 
@@ -214,29 +251,74 @@ function App() {
         onManualRateChange={handleManualRateChange}
         speed={speed}
         onSpeedChange={handleSpeedChange}
+        duration={duration}
+        onDurationChange={handleDurationChange}
         running={running}
         onRun={handleRun}
         onPause={handlePause}
         onReset={handleReset}
-        onOpenHelp={() => setHelpOpen(true)}
       />
-      <HelpDialog open={helpOpen} onClose={() => setHelpOpen(false)} />
       <main className="main">
-        <div className="toolbar">
-          <button className="btn btn-small" onClick={handleSnapshotRun} disabled={metrics.length === 0}>
-            Snapshot run
-          </button>
-          {snapshots.length > 0 && (
-            <button className="btn btn-small" onClick={handleClearSnapshots}>
-              Clear snapshots ({snapshots.length})
+        <KpiBar metrics={metrics} />
+        <nav className="page-nav">
+          {PAGES.map((p) => (
+            <button
+              key={p.id}
+              className={`page-nav-tab ${page === p.id ? 'page-nav-tab-active' : ''}`}
+              onClick={() => setPage(p.id)}
+            >
+              {p.label}
             </button>
-          )}
-          <button className="btn btn-small" onClick={handleBankerDuel} disabled={!neuralWeights || dueling}>
-            {dueling ? 'Dueling…' : 'Banker duel: Taylor vs Neural'}
-          </button>
-        </div>
-        <ChartGrid metrics={metrics} snapshots={snapshots} />
-        <AgentStrip snapshot={agentSnapshot} />
+          ))}
+        </nav>
+
+        {page === 'overview' && (
+          <>
+            <ChartGrid metrics={metrics} snapshots={[]} shockMarkers={shockMarkers} variant="compact" />
+            <CrisisLog metrics={metrics} shockMarkers={shockMarkers} />
+            <AgentStrip snapshot={agentSnapshot} />
+          </>
+        )}
+
+        {page === 'analytics' && (
+          <>
+            <div className="toolbar">
+              <button className="btn btn-small" onClick={handleSnapshotRun} disabled={metrics.length === 0}>
+                Snapshot run
+              </button>
+              {snapshots.length > 0 && (
+                <button className="btn btn-small" onClick={handleClearSnapshots}>
+                  Clear snapshots ({snapshots.length})
+                </button>
+              )}
+              <button className="btn btn-small" onClick={handleBankerDuel} disabled={!neuralWeights || dueling}>
+                {dueling ? 'Dueling…' : 'Banker duel: Taylor vs Neural'}
+              </button>
+            </div>
+            <ChartGrid metrics={metrics} snapshots={snapshots} shockMarkers={shockMarkers} variant="full" />
+          </>
+        )}
+
+        {page === 'scenarios' && (
+          <>
+            <div className="toolbar">
+              {SHOCK_PRESETS.map((preset) => (
+                <button
+                  key={preset.label}
+                  className="btn btn-small btn-shock"
+                  onClick={() => handleInjectShock(preset)}
+                  disabled={dueling}
+                >
+                  {preset.label}
+                </button>
+              ))}
+            </div>
+            <CrisisLog metrics={metrics} shockMarkers={shockMarkers} />
+            <ChartGrid metrics={metrics} snapshots={[]} shockMarkers={shockMarkers} variant="compact" />
+          </>
+        )}
+
+        {page === 'about' && <AboutPage />}
       </main>
     </div>
   );

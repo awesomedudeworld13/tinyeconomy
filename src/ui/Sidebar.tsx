@@ -13,26 +13,32 @@ export interface SidebarProps {
   onManualRateChange: (rate: number) => void;
   speed: SpeedMode;
   onSpeedChange: (speed: SpeedMode) => void;
+  duration: number | undefined;
+  onDurationChange: (ticks: number | undefined) => void;
   running: boolean;
   onRun: () => void;
   onPause: () => void;
   onReset: () => void;
-  onOpenHelp: () => void;
 }
 
 const SPEEDS: SpeedMode[] = [1, 10, 100, 'max'];
+
+// 1 tick = 1 simulated month.
+const DURATION_OPTIONS: { label: string; ticks: number | undefined }[] = [
+  { label: '1 year', ticks: 12 },
+  { label: '5 years', ticks: 60 },
+  { label: '10 years', ticks: 120 },
+  { label: '25 years', ticks: 300 },
+  { label: '50 years', ticks: 600 },
+  { label: 'Unlimited', ticks: undefined },
+];
 
 export function Sidebar(props: SidebarProps) {
   const { draft, onDraftChange } = props;
 
   return (
     <aside className="sidebar">
-      <h1 className="sidebar-title">
-        tinyeconomy
-        <button className="btn btn-small" onClick={props.onOpenHelp} aria-label="How this works">
-          ?
-        </button>
-      </h1>
+      <h1 className="sidebar-title">tinyeconomy</h1>
 
       <div className="sidebar-section">
         <div className="sidebar-actions">
@@ -68,6 +74,20 @@ export function Sidebar(props: SidebarProps) {
         <label className="field">
           <span>Seed</span>
           <input type="number" value={props.seed} onChange={(e) => props.onSeedChange(Number(e.target.value))} />
+        </label>
+
+        <label className="field">
+          <span>Duration</span>
+          <select
+            value={props.duration ?? 'unlimited'}
+            onChange={(e) => props.onDurationChange(e.target.value === 'unlimited' ? undefined : Number(e.target.value))}
+          >
+            {DURATION_OPTIONS.map((opt) => (
+              <option key={opt.label} value={opt.ticks ?? 'unlimited'}>
+                {opt.label}
+              </option>
+            ))}
+          </select>
         </label>
       </div>
 

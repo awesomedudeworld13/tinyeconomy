@@ -2,7 +2,7 @@
 import { createSim, tick } from '../sim/sim';
 import { createTaylorBanker, createManualBanker, createNeuralBanker } from '../sim/bankers';
 import type { Params } from '../sim/params';
-import type { Metrics, SimState } from '../sim/types';
+import type { Metrics, Shock, SimState } from '../sim/types';
 import type { AgentSnapshot, SpeedMode, WorkerBankerKind, WorkerInMessage, WorkerOutMessage } from './protocol';
 
 const ctx = self as unknown as DedicatedWorkerGlobalScope;
@@ -17,10 +17,16 @@ let lastParams: Params | null = null;
 let lastSeed = 1;
 let lastBanker: WorkerBankerKind = 'taylor';
 let lastNeuralWeights: number[] | undefined;
+let durationTicks: number | undefined;
 const manualRateBox = { value: 0.03 };
+let pendingShocks: { shock: Shock; label: string }[] = [];
 
 function post(msg: WorkerOutMessage): void {
   ctx.postMessage(msg);
+}
+
+function biggestBankId(s: SimState): number {
+  return s.banks.reduce((best, b) => (b.loans > s.banks[best].loans ? b.id : best), 0);
 }
 
 function makeBanker(kind: WorkerBankerKind, params: Params, neuralWeights?: number[]) {
@@ -51,12 +57,20 @@ function snapshotOf(s: SimState): AgentSnapshot {
   };
 }
 
-function initSim(params: Params, seed: number, banker: WorkerBankerKind, neuralWeights?: number[]): void {
+function initSim(
+  params: Params,
+  seed: number,
+  banker: WorkerBankerKind,
+  neuralWeights?: number[],
+  duration?: number,
+): void {
   lastParams = params;
   lastSeed = seed;
   lastBanker = banker;
   lastNeuralWeights = neuralWeights;
+  durationTicks = duration;
   running = false;
+  pendingShocks = [];
   state = createSim(params, seed, makeBanker(banker, params, neuralWeights));
   post({ type: 'agentSnapshot', snapshot: snapshotOf(state) });
 }
@@ -65,8 +79,24 @@ setInterval(() => {
   if (!running || !state) return;
   const n = TICKS_PER_FRAME[speed];
   const rows: Metrics[] = [];
-  for (let i = 0; i < n; i++) rows.push(tick(state));
-  post({ type: 'metrics', rows });
+  for (let i = 0; i < n; i++) {
+    if (durationTicks !== undefined && state.tick >= durationTicks) {
+      running = false;
+      post({ type: 'runComplete' });
+      break;
+    }
+    let shocksThisTick: Shock[] = [];
+    if (pendingShocks.length > 0) {
+      shocksThisTick = pendingShocks.map((p) => {
+        if (p.shock.type === 'bankCapital') p.shock.bankId = biggestBankId(state!);
+        return p.shock;
+      });
+      for (const p of pendingShocks) post({ type: 'shockApplied', tick: state.tick, label: p.label });
+      pendingShocks = [];
+    }
+    rows.push(tick(state, shocksThisTick));
+  }
+  if (rows.length > 0) post({ type: 'metrics', rows });
   post({ type: 'agentSnapshot', snapshot: snapshotOf(state) });
 }, FRAME_MS);
 
@@ -74,7 +104,7 @@ ctx.onmessage = (e: MessageEvent<WorkerInMessage>) => {
   const msg = e.data;
   switch (msg.type) {
     case 'init':
-      initSim(msg.params, msg.seed, msg.banker, msg.neuralWeights);
+      initSim(msg.params, msg.seed, msg.banker, msg.neuralWeights, msg.durationTicks);
       break;
     case 'setSpeed':
       speed = msg.speed;
@@ -89,7 +119,10 @@ ctx.onmessage = (e: MessageEvent<WorkerInMessage>) => {
       manualRateBox.value = msg.rate;
       break;
     case 'reset':
-      if (lastParams) initSim(lastParams, lastSeed, lastBanker, lastNeuralWeights);
+      if (lastParams) initSim(lastParams, lastSeed, lastBanker, lastNeuralWeights, durationTicks);
+      break;
+    case 'injectShock':
+      pendingShocks.push({ shock: msg.shock, label: msg.label });
       break;
   }
 };
